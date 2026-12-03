@@ -44,6 +44,7 @@ EXPECTED_NUM_CLASSES = 18
 WEIGHTS_PATH = os.path.join("models", "model_batik_final.weights.h5")
 CLASS_NAMES_PATH = os.path.join("models", "class_names.json")
 MOTIF_INFO_PATH = "motif_info.json"
+UNDIP_LOGO_PATH = os.path.join("assets", "logo_undip.png")
 
 RESEARCHER = "Munasyifa Alfiah"
 NIM = "30000325410018"
@@ -332,6 +333,16 @@ def ornament_uri() -> str:
     return _uri(_svg(inner, 28, 14))
 
 
+@lru_cache(maxsize=1)
+def undip_logo_html(css_class: str) -> str:
+    """Tag <img> logo Undip; kosong jika file logo belum ada."""
+    if not os.path.exists(UNDIP_LOGO_PATH):
+        return ""
+    with open(UNDIP_LOGO_PATH, "rb") as f:
+        data = base64.b64encode(f.read()).decode()
+    return f'<div class="{css_class}"><img src="data:image/png;base64,{data}" alt="Logo Universitas Diponegoro"></div>'
+
+
 # ----------------------------------------------------------------------
 # GAYA TAMPILAN (CSS)
 # ----------------------------------------------------------------------
@@ -518,6 +529,16 @@ footer {visibility: hidden;}
 [data-testid="stTextInput"] input {font-size: 1.05rem; padding: .7rem 1rem; border-radius: 12px;}
 [data-testid="stAlert"] {border-radius: 14px; font-size: 1.02rem;}
 
+/* ---------- logo undip ---------- */
+.hero-brand {display: flex; align-items: center; gap: .75rem; margin-bottom: 1.3rem;}
+.hero-logo {flex: 0 0 auto; background: #fff; border-radius: 12px; padding: .35rem .4rem; line-height: 0;
+  box-shadow: 0 8px 20px rgba(0,0,0,.25);}
+.hero-logo img {height: 46px; width: auto;}
+.hero-univ {font-family: 'Playfair Display', Georgia, serif !important; font-size: 1.1rem; font-weight: 700; color: #fff; line-height: 1.3;}
+.hero-fac {font-size: .85rem; font-weight: 600; color: #F4E4A6;}
+.footer-logo {line-height: 0; margin-bottom: .8rem;}
+.footer-logo img {height: 40px; width: auto;}
+
 /* ---------- sidebar ---------- */
 section[data-testid="stSidebar"] {background: var(--sand); border-right: 1px solid #E3D9BF;}
 section[data-testid="stSidebar"] label p {font-size: 1rem !important; font-weight: 600; color: var(--ink);}
@@ -700,8 +721,8 @@ def load_model_and_classes():
     return model, base_model, class_names, None
 
 
-@st.cache_data(show_spinner=False)
 def load_motif_info():
+    # Sengaja tanpa cache: file kecil, dan perubahan isinya harus langsung terbaca.
     if os.path.exists(MOTIF_INFO_PATH):
         with open(MOTIF_INFO_PATH, "r", encoding="utf-8") as f:
             raw = json.load(f)
@@ -796,7 +817,7 @@ st.markdown(
 <div class="hero">
 <div class="medal"></div>
 <div class="hero-inner">
-<div class="hero-aff">🎓 {esc(FACULTY)} · {esc(UNIVERSITY)}</div>
+<div class="hero-brand">{undip_logo_html("hero-logo")}<div><div class="hero-univ">{esc(UNIVERSITY)}</div><div class="hero-fac">{esc(FACULTY)}</div></div></div>
 <div class="hero-kicker">Penelitian Tesis · {esc(PROGRAM)}</div>
 <div class="hero-title">Klasifikasi Motif <span>Batik Indonesia</span></div>
 <div class="hero-sub">Sistem pengenalan motif batik berbasis kecerdasan buatan (Convolutional Neural Network, MobileNetV2)
@@ -1232,7 +1253,7 @@ with tab_guide:
         )
 
 st.markdown(
-    f'<div class="app-footer"><div class="orn"></div><div class="f1">{esc(THESIS_TITLE)}</div>'
+    f'<div class="app-footer"><div class="orn"></div>{undip_logo_html("footer-logo")}<div class="f1">{esc(THESIS_TITLE)}</div>'
     f'<div class="f2">{esc(RESEARCHER)} · {esc(PROGRAM)}<br>{esc(FACULTY)}, {esc(UNIVERSITY)} · © 2026</div></div>',
     unsafe_allow_html=True,
 )
