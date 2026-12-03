@@ -21,6 +21,7 @@ import base64
 import html
 import io
 import json
+import math
 import os
 from functools import lru_cache
 from urllib.parse import quote
@@ -29,7 +30,7 @@ import cv2
 import numpy as np
 import streamlit as st
 import tensorflow as tf
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 from tensorflow import keras
 from tensorflow.keras import layers
 from tensorflow.keras.applications import MobileNetV2
@@ -55,9 +56,45 @@ THESIS_TITLE = "Klasifikasi Motif Batik Indonesia Menggunakan Metode CNN dan Exp
 ACC_BEFORE, LOSS_BEFORE = "80,74%", "0,8227"
 ACC_AFTER, LOSS_AFTER = "83,33%", "0,7471"
 
+def make_favicon(size: int = 128):
+    """Ikon tab browser: medali batik emas di atas kotak navy (digambar dengan PIL)."""
+    try:
+        k = 4
+        S = size * k
+        img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle([0, 0, S - 1, S - 1], radius=S // 4, fill=(20, 48, 79, 255))
+        c = S / 2
+        all_pts = []
+        for angle in range(0, 360, 45):
+            a = math.radians(angle)
+            pts = []
+            for t in range(0, 361, 10):
+                x = 0.085 * S * math.cos(math.radians(t))
+                y = -0.26 * S + 0.19 * S * math.sin(math.radians(t))
+                pts.append((c + x * math.cos(a) - y * math.sin(a), c + x * math.sin(a) + y * math.cos(a)))
+            all_pts.append(pts)
+        # isi kelopak semi-transparan digambar di lapisan terpisah agar menyatu dengan latar navy
+        overlay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        od = ImageDraw.Draw(overlay)
+        for pts in all_pts:
+            od.polygon(pts, fill=(212, 175, 55, 80))
+        img = Image.alpha_composite(img, overlay)
+        d = ImageDraw.Draw(img)
+        for pts in all_pts:
+            d.line(pts, fill=(244, 228, 166, 255), width=2 * k, joint="curve")
+        r = 0.44 * S
+        d.ellipse([c - r, c - r, c + r, c + r], outline=(212, 175, 55, 255), width=3 * k)
+        r = 0.065 * S
+        d.ellipse([c - r, c - r, c + r, c + r], fill=(244, 228, 166, 255))
+        return img.resize((size, size), Image.LANCZOS)
+    except Exception:  # noqa: BLE001
+        return "🧵"
+
+
 st.set_page_config(
     page_title="Klasifikasi Motif Batik | Universitas Diponegoro",
-    page_icon="🧵",
+    page_icon=make_favicon(),
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -273,6 +310,19 @@ def medallion_uri() -> str:
 
 
 @lru_cache(maxsize=None)
+def logo_uri() -> str:
+    petals = "".join(
+        f"<ellipse cx='0' cy='-22' rx='9' ry='18' transform='rotate({a})'/>" for a in range(0, 360, 45)
+    )
+    inner = (
+        f"<g fill='{GOLD}' fill-opacity='.28' stroke='#F4E4A6' stroke-width='2.4'>{petals}</g>"
+        f"<circle r='46' fill='none' stroke='{GOLD}' stroke-width='3.2'/>"
+        "<circle r='6.5' fill='#F4E4A6'/>"
+    )
+    return _uri(_svg(inner, 100, 100, None, viewbox="-50 -50 100 100"))
+
+
+@lru_cache(maxsize=None)
 def ornament_uri() -> str:
     inner = (
         f"<g fill='none' stroke='{GOLD}' stroke-width='1.4'><polygon points='14,1 21,7 14,13 7,7'/></g>"
@@ -472,9 +522,9 @@ footer {visibility: hidden;}
 section[data-testid="stSidebar"] {background: var(--sand); border-right: 1px solid #E3D9BF;}
 section[data-testid="stSidebar"] label p {font-size: 1rem !important; font-weight: 600; color: var(--ink);}
 .side-brand {display: flex; align-items: center; gap: .8rem; padding: .3rem 0 1rem 0;}
-.side-logo {width: 52px; height: 52px; border-radius: 14px; flex: 0 0 52px;
-  background: linear-gradient(135deg, var(--navy), var(--navy2)); display: flex; align-items: center;
-  justify-content: center; font-size: 1.7rem; box-shadow: 0 6px 14px rgba(20,48,79,.3);}
+.side-logo {width: 62px; height: 62px; border-radius: 18px; flex: 0 0 62px;
+  background: url('__LOGO__') center / 84% no-repeat, linear-gradient(135deg, var(--navy), var(--navy2));
+  border: 1px solid rgba(244,228,166,.55); box-shadow: 0 8px 18px rgba(20,48,79,.35);}
 .side-brand-t {font-family: 'Playfair Display', Georgia, serif !important; font-weight: 800; font-size: 1.3rem; color: var(--navy);
   line-height: 1.1;}
 .side-brand-s {font-size: .82rem; color: var(--muted); font-weight: 600;}
@@ -502,6 +552,7 @@ CSS = (
     CSS.replace("__HERO_PATTERN__", hero_pattern_uri())
     .replace("__MEDALLION__", medallion_uri())
     .replace("__ORNAMENT__", ornament_uri())
+    .replace("__LOGO__", logo_uri())
 )
 st.markdown(CSS, unsafe_allow_html=True)
 
@@ -782,7 +833,7 @@ if len(class_names) != EXPECTED_NUM_CLASSES:
 # ----------------------------------------------------------------------
 with st.sidebar:
     st.markdown(
-        '<div class="side-brand"><div class="side-logo">🧵</div><div>'
+        '<div class="side-brand"><div class="side-logo"></div><div>'
         '<div class="side-brand-t">Batik Vision</div>'
         '<div class="side-brand-s">CNN · Explainable AI</div></div></div>',
         unsafe_allow_html=True,
