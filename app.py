@@ -3,6 +3,7 @@ Dashboard Klasifikasi Motif Batik Indonesia
 CNN (MobileNetV2, Transfer Learning) + Explainable AI (Grad-CAM)
 ==================================================================
 Penelitian tesis Magister Sistem Informasi
+Fakultas Sekolah Pascasarjana, Universitas Diponegoro
 Peneliti : Munasyifa Alfiah (NIM 30000325410018)
 
 Cara menjalankan:
@@ -19,6 +20,8 @@ File opsional:
 import html
 import json
 import os
+from functools import lru_cache
+from urllib.parse import quote
 
 import cv2
 import numpy as np
@@ -42,6 +45,8 @@ MOTIF_INFO_PATH = "motif_info.json"
 RESEARCHER = "Munasyifa Alfiah"
 NIM = "30000325410018"
 PROGRAM = "Magister Sistem Informasi"
+FACULTY = "Fakultas Sekolah Pascasarjana"
+UNIVERSITY = "Universitas Diponegoro"
 THESIS_TITLE = "Klasifikasi Motif Batik Indonesia Menggunakan Metode CNN dan Explainable AI"
 
 # Hasil pengujian (sesuai abstrak tesis)
@@ -49,55 +54,405 @@ ACC_BEFORE, LOSS_BEFORE = "80,74%", "0,8227"
 ACC_AFTER, LOSS_AFTER = "83,33%", "0,7471"
 
 st.set_page_config(
-    page_title="Klasifikasi Motif Batik | CNN + Grad-CAM",
+    page_title="Klasifikasi Motif Batik | Universitas Diponegoro",
     page_icon="🧵",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ----------------------------------------------------------------------
+# GENERATOR POLA BATIK (SVG -> data URI, tanpa file gambar tambahan)
+# ----------------------------------------------------------------------
+GOLD = "#D4AF37"
+
+
+def _svg(inner: str, w: int, h: int, bg=None, viewbox=None) -> str:
+    rect = f"<rect width='{w}' height='{h}' fill='{bg}'/>" if bg else ""
+    vb = viewbox or f"0 0 {w} {h}"
+    return (
+        f"<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' "
+        f"viewBox='{vb}'>{rect}{inner}</svg>"
+    )
+
+
+def _uri(svg: str) -> str:
+    return "data:image/svg+xml;utf8," + quote(svg, safe="")
+
+
+def p_kawung(fg, bg, op=1.0):
+    inner = (
+        f"<g fill='none' stroke='{fg}' stroke-width='1.6' opacity='{op}'>"
+        "<ellipse cx='24' cy='11' rx='8' ry='11'/><ellipse cx='24' cy='37' rx='8' ry='11'/>"
+        "<ellipse cx='11' cy='24' rx='11' ry='8'/><ellipse cx='37' cy='24' rx='11' ry='8'/></g>"
+        f"<circle cx='24' cy='24' r='2.6' fill='{fg}' opacity='{op}'/>"
+    )
+    return _svg(inner, 48, 48, bg)
+
+
+def p_parang(fg, bg, op=1.0):
+    line = "M0 40 C10 30 10 20 20 20 C30 20 30 10 40 0"
+    inner = (
+        f"<g fill='none' stroke='{fg}' stroke-width='2.6' stroke-linecap='round' opacity='{op}'>"
+        f"<path d='{line}'/><path d='{line}' transform='translate(0 -20)'/>"
+        f"<path d='{line}' transform='translate(0 20)'/></g>"
+        f"<g fill='{fg}' opacity='{op}'><circle cx='20' cy='20' r='1.8'/><circle cx='0' cy='40' r='1.8'/>"
+        "<circle cx='40' cy='0' r='1.8'/></g>"
+    )
+    return _svg(inner, 40, 40, bg)
+
+
+def p_cloud(fg, bg, op=1.0):
+    inner = (
+        f"<g fill='none' stroke='{fg}' stroke-width='2' stroke-linecap='round' opacity='{op}'>"
+        "<path d='M6 36 C3 22 18 17 25 24 C27 11 46 9 50 22 C61 20 64 33 55 37 Z'/>"
+        "<path d='M14 34 C13 27 20 25 24 29 C26 22 36 22 38 28'/>"
+        "<path d='M32 33 a4 4 0 1 1 4 -4'/></g>"
+    )
+    return _svg(inner, 64, 44, bg)
+
+
+def p_ceplok(fg, bg, op=1.0):
+    inner = (
+        f"<g fill='none' stroke='{fg}' stroke-width='1.6' opacity='{op}'>"
+        "<circle cx='22' cy='9' r='7'/><circle cx='22' cy='35' r='7'/>"
+        "<circle cx='9' cy='22' r='7'/><circle cx='35' cy='22' r='7'/>"
+        "<polygon points='22,15 29,22 22,29 15,22'/></g>"
+        f"<g fill='{fg}' opacity='{op}'><circle cx='22' cy='22' r='2.4'/><circle cx='0' cy='0' r='2'/>"
+        "<circle cx='44' cy='0' r='2'/><circle cx='0' cy='44' r='2'/><circle cx='44' cy='44' r='2'/></g>"
+    )
+    return _svg(inner, 44, 44, bg)
+
+
+def p_floral(fg, bg, op=1.0):
+    petals = "".join(
+        f"<ellipse cx='0' cy='-10' rx='4.5' ry='9' transform='rotate({a})'/>" for a in range(0, 360, 60)
+    )
+    inner = (
+        f"<g transform='translate(28 28)' fill='none' stroke='{fg}' stroke-width='1.5' opacity='{op}'>{petals}</g>"
+        f"<g fill='{fg}' opacity='{op}'><circle cx='28' cy='28' r='3.2'/><circle cx='0' cy='0' r='2.2'/>"
+        "<circle cx='56' cy='0' r='2.2'/><circle cx='0' cy='56' r='2.2'/><circle cx='56' cy='56' r='2.2'/></g>"
+    )
+    return _svg(inner, 56, 56, bg)
+
+
+def p_tambal(fg, bg, op=1.0):
+    inner = (
+        f"<g stroke='{fg}' stroke-width='1.5' opacity='{op}'>"
+        f"<rect x='2' y='2' width='26' height='26' fill='none'/><path d='M2 2 L28 28 M28 2 L2 28' fill='none'/>"
+        f"<rect x='32' y='2' width='26' height='26' fill='{fg}' fill-opacity='.28'/>"
+        f"<rect x='2' y='32' width='26' height='26' fill='{fg}' fill-opacity='.28'/>"
+        f"<rect x='32' y='32' width='26' height='26' fill='none'/><path d='M45 32 L58 45 L45 58 L32 45 Z' fill='none'/></g>"
+    )
+    return _svg(inner, 60, 60, bg)
+
+
+def p_dots(fg, bg, op=1.0):
+    inner = (
+        f"<g fill='{fg}' opacity='{op}'><circle cx='5.5' cy='5.5' r='2.4'/>"
+        "<circle cx='16.5' cy='16.5' r='2.4'/></g>"
+    )
+    return _svg(inner, 22, 22, bg)
+
+
+KIND_FN = {
+    "kawung": p_kawung,
+    "parang": p_parang,
+    "cloud": p_cloud,
+    "ceplok": p_ceplok,
+    "floral": p_floral,
+    "tambal": p_tambal,
+    "dots": p_dots,
+}
+
+# slug -> (jenis pola, warna latar, warna garis)
+MOTIF_STYLE = {
+    "batik-bali": ("floral", "#7A2E1D", "#E8B86B"),
+    "batik-betawi": ("floral", "#0F5C63", "#F2D492"),
+    "batik-celup": ("dots", "#3B2A6B", "#F2B8D4"),
+    "batik-cendrawasih": ("floral", "#0E4D3A", "#F4C95D"),
+    "batik-ceplok": ("ceplok", "#5B3A1E", "#E3B873"),
+    "batik-ciamis": ("floral", "#6B2D2D", "#E9C58F"),
+    "batik-garutan": ("floral", "#7A6246", "#F3E3C3"),
+    "batik-gentongan": ("dots", "#3A2A1A", "#D9B77A"),
+    "batik-kawung": ("kawung", "#3B2412", "#D9A441"),
+    "batik-keraton": ("ceplok", "#4A2C17", "#D9A441"),
+    "batik-lasem": ("floral", "#8E1B1B", "#F4D9A0"),
+    "batik-megamendung": ("cloud", "#162B55", "#D8A94A"),
+    "batik-parang": ("parang", "#3E2616", "#E2B766"),
+    "batik-pekalongan": ("floral", "#B04A2F", "#FAE3B0"),
+    "batik-priangan": ("floral", "#1F5A5A", "#F0D79A"),
+    "batik-sekar": ("floral", "#7B2D5B", "#F5D6A8"),
+    "batik-sidoluhur": ("ceplok", "#5A1F1F", "#E7B96A"),
+    "batik-sidomukti": ("ceplok", "#6B3A12", "#F0C875"),
+    "batik-sogan": ("dots", "#4B2E18", "#C9A06A"),
+    "batik-tambal": ("tambal", "#2D3E50", "#E8C26B"),
+}
+DEFAULT_STYLE = ("dots", "#1E3A5F", "#D4AF37")
+
+
+@lru_cache(maxsize=None)
+def motif_bg_css(slug: str, opacity: float = 0.9) -> str:
+    kind, bg, fg = MOTIF_STYLE.get(slug, DEFAULT_STYLE)
+    uri = _uri(KIND_FN[kind](fg, None, opacity))
+    return f"background-color:{bg};background-image:url('{uri}');"
+
+
+@lru_cache(maxsize=None)
+def hero_pattern_uri() -> str:
+    return _uri(p_kawung(GOLD, None, 0.16))
+
+
+@lru_cache(maxsize=None)
+def medallion_uri() -> str:
+    petals = "".join(
+        f"<ellipse cx='0' cy='-58' rx='15' ry='40' transform='rotate({a})'/>" for a in range(0, 360, 30)
+    )
+    inner_petals = "".join(
+        f"<ellipse cx='0' cy='-28' rx='8' ry='20' transform='rotate({a})'/>" for a in range(15, 360, 45)
+    )
+    dots = "".join(
+        f"<circle cx='0' cy='-96' r='2.6' transform='rotate({a})' fill='{GOLD}'/>" for a in range(0, 360, 15)
+    )
+    inner = (
+        f"<g fill='none' stroke='{GOLD}' stroke-width='1.6' opacity='.9'>{petals}"
+        f"<circle r='99'/><circle r='92'/><circle r='22'/></g>"
+        f"<g fill='none' stroke='#F4E4A6' stroke-width='1.4' opacity='.85'>{inner_petals}</g>"
+        f"<circle r='6' fill='{GOLD}'/>{dots}"
+    )
+    return _uri(_svg(inner, 400, 400, None, viewbox="-104 -104 208 208"))
+
+
+@lru_cache(maxsize=None)
+def ornament_uri() -> str:
+    inner = (
+        f"<g fill='none' stroke='{GOLD}' stroke-width='1.4'><polygon points='14,1 21,7 14,13 7,7'/></g>"
+        f"<g fill='{GOLD}'><circle cx='0' cy='7' r='1.6'/><circle cx='28' cy='7' r='1.6'/>"
+        "<circle cx='14' cy='7' r='1.6'/></g>"
+    )
+    return _uri(_svg(inner, 28, 14))
+
+
+# ----------------------------------------------------------------------
 # GAYA TAMPILAN (CSS)
 # ----------------------------------------------------------------------
 CSS = """
 <style>
-.block-container {padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1180px;}
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap');
+
+:root {
+  --navy: #14304F; --navy2: #1E4A78; --gold: #C9A227; --gold-soft: #F4E4A6;
+  --soga: #8B5A2B; --cream: #FBF8F2; --sand: #F1EADB; --ink: #1F2937; --muted: #5B6472;
+}
+.stApp {background: var(--cream);}
+html, body, .stApp, .stMarkdown, .stMarkdown p, .stMarkdown li, label, button, input, textarea,
+[data-testid="stCaptionContainer"], [data-testid="stMetricValue"] {
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif !important;
+}
+.stMarkdown p, .stMarkdown li {font-size: 1.06rem; line-height: 1.75; color: var(--ink);}
+[data-testid="stCaptionContainer"] p {font-size: .98rem !important; line-height: 1.6; color: var(--muted);}
+header[data-testid="stHeader"] {background: transparent;}
+.block-container {padding-top: 3.6rem; padding-bottom: 3rem; max-width: 1240px;}
 footer {visibility: hidden;}
-.hero {background: linear-gradient(135deg, #1E3A5F 0%, #2F5D8A 100%); color: #fff;
-       padding: 1.8rem 2.2rem; border-radius: 14px; margin-bottom: 1.4rem;}
-.hero-kicker {font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; opacity: .8; margin-bottom: .4rem;}
-.hero-title {font-size: 2rem; font-weight: 700; line-height: 1.25; margin: 0 0 .5rem 0; color: #fff;}
-.hero-sub {font-size: 1rem; opacity: .92; margin-bottom: 1rem; max-width: 820px; line-height: 1.55;}
-.hero-meta {font-size: .88rem; opacity: .85; border-top: 1px solid rgba(255,255,255,.25); padding-top: .8rem;}
-.card {background: #fff; border: 1px solid #E5E7EB; border-radius: 12px; padding: 1.2rem 1.4rem; margin-bottom: 1rem;}
-.card-title {font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: #6B7280; margin-bottom: .4rem;}
-.result-name {font-size: 1.9rem; font-weight: 700; color: #1E3A5F; line-height: 1.2; margin-bottom: .2rem;}
-.result-conf {font-size: 1rem; color: #374151; margin-bottom: .7rem;}
-.conf-track {height: 12px; background: #E5E7EB; border-radius: 6px; overflow: hidden; margin-bottom: .8rem;}
-.conf-fill {height: 100%; background: #1E3A5F; border-radius: 6px;}
-.badge {display: inline-block; padding: .25rem .7rem; border-radius: 999px; font-size: .82rem; font-weight: 600;}
+
+/* ---------- animasi ---------- */
+@keyframes rise {from {opacity: 0; transform: translateY(16px);} to {opacity: 1; transform: none;}}
+@keyframes spin {to {transform: rotate(360deg);}}
+@keyframes grow {from {transform: scaleX(0);} to {transform: scaleX(1);}}
+@keyframes shimmer {0% {background-position: 0 0;} 100% {background-position: 200% 0;}}
+
+/* ---------- hero ---------- */
+.hero {position: relative; overflow: hidden; border-radius: 24px; padding: 2.8rem 3rem; margin-bottom: 1.8rem;
+  color: #fff; animation: rise .7s ease both;
+  background: linear-gradient(120deg, rgba(10,30,56,.97) 0%, rgba(24,66,110,.93) 60%, rgba(139,90,43,.88) 130%),
+              url('__HERO_PATTERN__');
+  box-shadow: 0 22px 50px rgba(20,48,79,.28);}
+.hero::after {content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 8px;
+  background: repeating-linear-gradient(90deg, #C9A227 0 18px, #F4E4A6 18px 26px, #8B5A2B 26px 44px);}
+.hero-inner {position: relative; z-index: 2; max-width: 760px;}
+.medal {position: absolute; right: -70px; top: 50%; width: 430px; height: 430px; margin-top: -215px; z-index: 1;
+  background: url('__MEDALLION__') center/contain no-repeat; opacity: .55; animation: spin 90s linear infinite;}
+.hero-aff {display: inline-flex; align-items: center; gap: .6rem; background: rgba(255,255,255,.12);
+  border: 1px solid rgba(244,228,166,.55); padding: .45rem 1.05rem; border-radius: 999px; font-size: .92rem;
+  font-weight: 600; letter-spacing: .02em; color: #F4E4A6; margin-bottom: 1.3rem; backdrop-filter: blur(4px);}
+.hero-kicker {font-size: .9rem; letter-spacing: .2em; text-transform: uppercase; color: #F4E4A6; opacity: .95;
+  margin-bottom: .5rem; font-weight: 600;}
+.hero-title {font-family: 'Playfair Display', Georgia, serif !important; font-size: 3.4rem; font-weight: 800;
+  line-height: 1.12; margin: 0 0 1rem 0; color: #fff;}
+.hero-title span {color: #F4E4A6;}
+.hero-sub {font-size: 1.15rem; line-height: 1.7; color: rgba(255,255,255,.93); margin-bottom: 1.5rem;}
+.chips {display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1.4rem;}
+.chip {background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28); padding: .45rem 1rem;
+  border-radius: 12px; font-size: .95rem; font-weight: 600; color: #fff;}
+.chip b {color: #F4E4A6; font-size: 1.05rem;}
+.hero-meta {font-size: 1rem; color: rgba(255,255,255,.9); border-top: 1px solid rgba(255,255,255,.28);
+  padding-top: 1rem; line-height: 1.7;}
+.hero-meta b {color: #fff;}
+
+/* ---------- judul seksi ---------- */
+.sec {margin: .4rem 0 1.3rem 0; animation: rise .6s ease both;}
+.sec-kicker {font-size: .85rem; letter-spacing: .18em; text-transform: uppercase; color: var(--gold); font-weight: 700;}
+.sec-title {font-family: 'Playfair Display', Georgia, serif !important; font-size: 2.2rem; font-weight: 700;
+  color: var(--navy); line-height: 1.2; margin: .15rem 0 .35rem 0;}
+.sec-sub {font-size: 1.08rem; color: var(--muted); line-height: 1.65; max-width: 860px;}
+.orn {height: 14px; margin-top: .8rem; background: url('__ORNAMENT__') repeat-x left center; opacity: .85;}
+.subhead {font-family: 'Playfair Display', Georgia, serif !important; font-size: 1.45rem; font-weight: 700;
+  color: var(--navy); margin: 1.6rem 0 .8rem 0;}
+
+/* ---------- tab ---------- */
+.stTabs [data-baseweb="tab-list"] {gap: .4rem; background: #fff; padding: .45rem; border-radius: 16px;
+  border: 1px solid #E8E0CC; box-shadow: 0 6px 18px rgba(20,48,79,.06); margin-bottom: 1.4rem;}
+.stTabs button[data-baseweb="tab"] {padding: .7rem 1.4rem; border-radius: 12px; height: auto; transition: all .2s;}
+.stTabs button[data-baseweb="tab"] p {font-size: 1.05rem !important; font-weight: 600; color: var(--muted);}
+.stTabs button[data-baseweb="tab"]:hover {background: var(--sand);}
+.stTabs button[aria-selected="true"] {background: linear-gradient(120deg, var(--navy), var(--navy2));}
+.stTabs button[aria-selected="true"] p {color: #fff !important;}
+.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {display: none;}
+
+/* ---------- langkah ---------- */
+.steps {display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.4rem;}
+.step {display: flex; gap: 1rem; align-items: center; background: #fff; border: 1px solid #E8E0CC;
+  border-radius: 16px; padding: 1.1rem 1.3rem; box-shadow: 0 4px 14px rgba(20,48,79,.05); animation: rise .6s ease both;
+  transition: transform .2s, box-shadow .2s;}
+.step:hover {transform: translateY(-3px); box-shadow: 0 12px 26px rgba(20,48,79,.12);}
+.step-no {flex: 0 0 48px; height: 48px; border-radius: 14px; background: linear-gradient(135deg, var(--navy), var(--navy2));
+  color: #F4E4A6; font-weight: 800; font-size: 1.3rem; display: flex; align-items: center; justify-content: center;}
+.step-text {font-size: 1.02rem; color: var(--ink); line-height: 1.5; font-weight: 500;}
+
+/* ---------- kartu ---------- */
+.card {background: #fff; border: 1px solid #E8E0CC; border-radius: 18px; margin-bottom: 1.1rem; overflow: hidden;
+  box-shadow: 0 6px 20px rgba(20,48,79,.07); animation: rise .6s ease both;}
+.card-body {padding: 1.4rem 1.6rem;}
+.card-banner {height: 108px; position: relative;}
+.card-banner::after {content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,.35) 100%);}
+.card-title {font-size: .85rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+  font-weight: 700; margin-bottom: .5rem;}
+.result-top {display: flex; justify-content: space-between; align-items: center; gap: 1rem;}
+.result-name {font-family: 'Playfair Display', Georgia, serif !important; font-size: 2.35rem; font-weight: 800;
+  color: var(--navy); line-height: 1.15; margin-bottom: .45rem;}
+.origin-pill {display: inline-block; background: #FFF6DA; color: #7A5A12; border: 1px solid #E9D48A;
+  padding: .28rem .85rem; border-radius: 999px; font-size: .92rem; font-weight: 600; margin-bottom: .6rem;}
+.ring {flex: 0 0 104px; width: 104px; height: 104px; border-radius: 50%; position: relative;
+  display: flex; align-items: center; justify-content: center;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), #E5E7EB 0);}
+.ring::before {content: ""; position: absolute; inset: 10px; background: #fff; border-radius: 50%;}
+.ring span {position: relative; font-weight: 800; font-size: 1.2rem; color: var(--navy);}
+.ring small {position: absolute; bottom: 20px; font-size: .62rem; color: var(--muted); font-weight: 600;}
+.badge {display: inline-block; padding: .35rem .95rem; border-radius: 999px; font-size: .95rem; font-weight: 700;}
 .badge-high {background: #E6F4EA; color: #1E6B3A;}
 .badge-mid {background: #FEF3C7; color: #92400E;}
 .badge-low {background: #FDE8E8; color: #9B1C1C;}
-.hint {font-size: .9rem; color: #4B5563; margin-top: .7rem; line-height: 1.55;}
-.bar-row {display: flex; align-items: center; gap: .7rem; margin: .45rem 0;}
-.bar-label {flex: 0 0 38%; font-size: .9rem; color: #1F2937;}
-.bar-track {flex: 1; height: 10px; background: #E5E7EB; border-radius: 5px; overflow: hidden;}
-.bar-fill {height: 100%; background: #9CB3CF; border-radius: 5px;}
-.bar-fill.top {background: #1E3A5F;}
-.bar-val {flex: 0 0 62px; text-align: right; font-size: .88rem; color: #374151; font-variant-numeric: tabular-nums;}
-.legend {height: 12px; border-radius: 6px; background: linear-gradient(90deg,#00007F,#0000FF,#00FFFF,#FFFF00,#FF0000,#7F0000); margin-top: .5rem;}
-.legend-labels {display: flex; justify-content: space-between; font-size: .8rem; color: #6B7280; margin-top: .25rem;}
-.step {display: flex; gap: .8rem; align-items: flex-start; margin-bottom: .6rem;}
-.step-no {flex: 0 0 30px; height: 30px; border-radius: 50%; background: #1E3A5F; color: #fff; font-weight: 700;
-          display: flex; align-items: center; justify-content: center; font-size: .9rem;}
-.step-text {font-size: .95rem; color: #374151; line-height: 1.5; padding-top: .15rem;}
-.motif-name {font-weight: 700; color: #1E3A5F; font-size: 1rem;}
-.motif-origin {font-size: .8rem; color: #8A6D3B; margin-bottom: .3rem;}
-.motif-desc {font-size: .88rem; color: #4B5563; line-height: 1.5;}
-.disclaimer {font-size: .85rem; color: #6B7280; border-left: 3px solid #C9B27C; padding-left: .8rem; line-height: 1.55;}
-.app-footer {text-align: center; color: #9CA3AF; font-size: .82rem; margin-top: 2.5rem;}
+.hint {font-size: 1.02rem; color: #4B5563; margin-top: .8rem; line-height: 1.65;}
+.bar-row {display: flex; align-items: center; gap: .9rem; margin: .7rem 0;}
+.bar-label {flex: 0 0 36%; font-size: 1.02rem; color: var(--ink); font-weight: 600;}
+.bar-track {flex: 1; height: 14px; background: #ECE6D6; border-radius: 7px; overflow: hidden;}
+.bar-fill {height: 100%; background: linear-gradient(90deg, #8FA9C7, #B7C8DD); border-radius: 7px;
+  transform-origin: left; animation: grow 1s ease both;}
+.bar-fill.top {background: linear-gradient(90deg, var(--navy), var(--gold));}
+.bar-val {flex: 0 0 70px; text-align: right; font-size: 1rem; color: #374151; font-weight: 700;
+  font-variant-numeric: tabular-nums;}
+.legend {height: 14px; border-radius: 7px; background: linear-gradient(90deg,#00007F,#0000FF,#00FFFF,#FFFF00,#FF0000,#7F0000);
+  margin-top: .6rem;}
+.legend-labels {display: flex; justify-content: space-between; font-size: .92rem; color: var(--muted); margin-top: .3rem;}
+.disclaimer {font-size: .98rem; color: var(--muted); border-left: 4px solid var(--gold); background: #FFFDF5;
+  padding: .9rem 1.1rem; border-radius: 0 12px 12px 0; line-height: 1.65; margin-top: 1.2rem;}
+.img-label {font-weight: 700; color: var(--navy); font-size: 1.15rem; margin-bottom: .6rem;}
+
+/* ---------- galeri motif ---------- */
+.empty {border: 2px dashed #D9C47A; background: #FFFDF5; border-radius: 18px; padding: 1.3rem 1.6rem;
+  color: #6B5A1E; font-size: 1.05rem; font-weight: 500; margin: 1rem 0 1.6rem 0; line-height: 1.6;}
+.tiles {display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 1rem;}
+.tile {height: 135px; border-radius: 16px; position: relative; overflow: hidden; animation: rise .7s ease both;
+  box-shadow: 0 8px 20px rgba(20,48,79,.16); transition: transform .25s;}
+.tile:hover {transform: translateY(-5px) scale(1.02);}
+.tile span {position: absolute; left: 0; right: 0; bottom: 0; padding: 1.4rem .8rem .55rem; color: #fff;
+  font-weight: 700; font-size: .98rem; background: linear-gradient(180deg, transparent, rgba(0,0,0,.72));}
+.mcard {background: #fff; border: 1px solid #E8E0CC; border-radius: 18px; overflow: hidden; margin-bottom: 1.2rem;
+  box-shadow: 0 6px 18px rgba(20,48,79,.07); animation: rise .6s ease both; transition: transform .25s, box-shadow .25s;
+  min-height: 262px;}
+.mcard:hover {transform: translateY(-6px); box-shadow: 0 18px 34px rgba(20,48,79,.18);}
+.mcard-banner {height: 96px;}
+.mcard-body {padding: 1.1rem 1.3rem 1.3rem 1.3rem;}
+.motif-name {font-family: 'Playfair Display', Georgia, serif !important; font-weight: 700; color: var(--navy); font-size: 1.35rem;}
+.motif-origin {display: inline-block; font-size: .85rem; color: #7A5A12; background: #FFF6DA; border: 1px solid #E9D48A;
+  padding: .15rem .65rem; border-radius: 999px; margin: .4rem 0 .6rem 0; font-weight: 600;}
+.motif-desc {font-size: .98rem; color: #4B5563; line-height: 1.6;}
+
+/* ---------- statistik & alur ---------- */
+.stat-grid {display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1rem;}
+.stat {background: #fff; border: 1px solid #E8E0CC; border-radius: 18px; padding: 1.3rem 1.4rem; position: relative;
+  overflow: hidden; box-shadow: 0 6px 18px rgba(20,48,79,.07); animation: rise .6s ease both;}
+.stat::before {content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--gold);}
+.stat.hi {background: linear-gradient(135deg, var(--navy), var(--navy2)); border: none;}
+.stat.hi::before {background: #F4E4A6;}
+.stat-num {font-family: 'Playfair Display', Georgia, serif !important; font-size: 2.5rem; font-weight: 800; color: var(--navy);
+  line-height: 1.1;}
+.stat-lab {font-size: 1rem; color: var(--ink); font-weight: 600; margin-top: .3rem; line-height: 1.4;}
+.stat-sub {font-size: .9rem; color: var(--muted); margin-top: .2rem;}
+.stat.hi .stat-num, .stat.hi .stat-lab {color: #fff;}
+.stat.hi .stat-sub {color: #F4E4A6; font-weight: 700;}
+.pipe {display: grid; grid-template-columns: repeat(5, 1fr); gap: .9rem; margin: .5rem 0 1.2rem 0;}
+.pipe-item {background: #fff; border: 1px solid #E8E0CC; border-radius: 16px; padding: 1.1rem 1rem; text-align: center;
+  box-shadow: 0 4px 14px rgba(20,48,79,.06); position: relative; animation: rise .6s ease both; transition: transform .2s;}
+.pipe-item:hover {transform: translateY(-4px);}
+.pipe-ico {font-size: 2rem; margin-bottom: .3rem;}
+.pipe-t {font-weight: 700; color: var(--navy); font-size: 1.02rem; margin-bottom: .25rem;}
+.pipe-d {font-size: .9rem; color: var(--muted); line-height: 1.5;}
+.pipe-n {position: absolute; top: -10px; left: -8px; width: 28px; height: 28px; border-radius: 50%; background: var(--gold);
+  color: #fff; font-weight: 800; font-size: .85rem; display: flex; align-items: center; justify-content: center;}
+.abstract {background: #fff; border: 1px solid #E8E0CC; border-radius: 18px; padding: 1.6rem 1.9rem;
+  box-shadow: 0 6px 18px rgba(20,48,79,.06);}
+
+/* ---------- widget ---------- */
+[data-testid="stFileUploader"] label p {font-size: 1.12rem !important; font-weight: 700; color: var(--navy);}
+[data-testid="stFileUploaderDropzone"] {border: 2px dashed var(--gold); background: #FFFDF5; border-radius: 18px;
+  padding: 2rem 1.6rem; transition: background .2s, border-color .2s;}
+[data-testid="stFileUploaderDropzone"]:hover {background: #FFF8DC; border-color: var(--navy);}
+[data-testid="stFileUploaderDropzone"] button {background: var(--navy); color: #fff; border: none; border-radius: 10px;
+  padding: .6rem 1.4rem; font-weight: 700; font-size: 1rem;}
+[data-testid="stFileUploaderDropzone"] button:hover {background: var(--navy2); color: #fff;}
+[data-testid="stImage"] img {border-radius: 16px; box-shadow: 0 10px 28px rgba(20,48,79,.2);}
+[data-testid="stExpander"] {background: #fff; border: 1px solid #E8E0CC !important; border-radius: 16px; margin-bottom: .7rem;
+  box-shadow: 0 4px 12px rgba(20,48,79,.05);}
+[data-testid="stExpander"] summary p {font-size: 1.08rem !important; font-weight: 700; color: var(--navy);}
+[data-testid="stTextInput"] input {font-size: 1.05rem; padding: .7rem 1rem; border-radius: 12px;}
+[data-testid="stAlert"] {border-radius: 14px; font-size: 1.02rem;}
+
+/* ---------- sidebar ---------- */
+section[data-testid="stSidebar"] {background: var(--sand); border-right: 1px solid #E3D9BF;}
+section[data-testid="stSidebar"] label p {font-size: 1rem !important; font-weight: 600; color: var(--ink);}
+.side-brand {display: flex; align-items: center; gap: .8rem; padding: .3rem 0 1rem 0;}
+.side-logo {width: 52px; height: 52px; border-radius: 14px; flex: 0 0 52px;
+  background: linear-gradient(135deg, var(--navy), var(--navy2)); display: flex; align-items: center;
+  justify-content: center; font-size: 1.7rem; box-shadow: 0 6px 14px rgba(20,48,79,.3);}
+.side-brand-t {font-family: 'Playfair Display', Georgia, serif !important; font-weight: 800; font-size: 1.3rem; color: var(--navy);
+  line-height: 1.1;}
+.side-brand-s {font-size: .82rem; color: var(--muted); font-weight: 600;}
+.side-h {font-size: .85rem; letter-spacing: .14em; text-transform: uppercase; color: var(--soga); font-weight: 800; margin: .6rem 0 .5rem 0;}
+.side-card {background: #fff; border: 1px solid #E3D9BF; border-radius: 14px; padding: .9rem 1rem; font-size: .95rem;
+  line-height: 1.8; color: var(--ink);}
+.side-card b {color: var(--navy);}
+
+/* ---------- footer ---------- */
+.app-footer {text-align: center; margin-top: 3rem; padding-top: .4rem;}
+.app-footer .orn {margin: 0 auto 1.2rem auto; max-width: 560px;}
+.app-footer .f1 {font-family: 'Playfair Display', Georgia, serif !important; font-size: 1.15rem; color: var(--navy); font-weight: 700;}
+.app-footer .f2 {color: var(--muted); font-size: .95rem; margin-top: .3rem; line-height: 1.6;}
+
+/* ---------- responsif ---------- */
+@media (max-width: 900px) {
+  .hero {padding: 1.8rem 1.5rem;} .hero-title {font-size: 2.3rem;} .medal {display: none;}
+  .steps {grid-template-columns: 1fr;} .stat-grid {grid-template-columns: 1fr 1fr;}
+  .pipe {grid-template-columns: 1fr 1fr;} .sec-title {font-size: 1.7rem;} .result-name {font-size: 1.8rem;}
+  .bar-label {flex-basis: 42%;}
+}
 </style>
 """
+CSS = (
+    CSS.replace("__HERO_PATTERN__", hero_pattern_uri())
+    .replace("__MEDALLION__", medallion_uri())
+    .replace("__ORNAMENT__", ornament_uri())
+)
 st.markdown(CSS, unsafe_allow_html=True)
 
 
@@ -127,24 +482,37 @@ def show_image(img, caption=None):
         st.image(img, use_container_width=True, caption=caption)
 
 
+def section_header(title: str, sub: str = "", kicker: str = ""):
+    k = f'<div class="sec-kicker">{esc(kicker)}</div>' if kicker else ""
+    s = f'<div class="sec-sub">{esc(sub)}</div>' if sub else ""
+    st.markdown(
+        f'<div class="sec">{k}<div class="sec-title">{esc(title)}</div>{s}<div class="orn"></div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def subhead(text: str):
+    st.markdown(f'<div class="subhead">{esc(text)}</div>', unsafe_allow_html=True)
+
+
 def confidence_level(conf: float):
     if conf >= 0.80:
-        return "badge-high", "Keyakinan tinggi", (
+        return "badge-high", "Keyakinan tinggi", "#2E7D4F", (
             "Model cukup yakin dengan hasil ini. Tetap disarankan membandingkannya "
             "dengan peta fokus (Grad-CAM) di bawah."
         )
     if conf >= 0.50:
-        return "badge-mid", "Keyakinan sedang", (
+        return "badge-mid", "Keyakinan sedang", "#D08A12", (
             "Model cukup condong ke motif ini, namun ada kemungkinan motif lain. "
             "Perhatikan juga hasil alternatif pada daftar di bawah."
         )
-    return "badge-low", "Keyakinan rendah", (
+    return "badge-low", "Keyakinan rendah", "#C0392B", (
         "Model kurang yakin. Coba unggah foto yang lebih jelas dan fokus pada motif, "
         "atau mungkin motif pada gambar tidak termasuk dalam daftar motif yang dikenali model."
     )
 
 
-def render_bars(items):
+def bars_html(items) -> str:
     rows = []
     for i, (name, prob) in enumerate(items):
         fill_cls = "bar-fill top" if i == 0 else "bar-fill"
@@ -153,7 +521,14 @@ def render_bars(items):
             f'<div class="bar-track"><div class="{fill_cls}" style="width:{prob * 100:.1f}%"></div></div>'
             f'<div class="bar-val">{pct(prob, 1)}</div></div>'
         )
-    st.markdown("".join(rows), unsafe_allow_html=True)
+    return "".join(rows)
+
+
+def render_tiles(slugs):
+    tiles = "".join(
+        f'<div class="tile" style="{motif_bg_css(s)}"><span>{esc(pretty_name(s))}</span></div>' for s in slugs
+    )
+    st.markdown(f'<div class="tiles">{tiles}</div>', unsafe_allow_html=True)
 
 
 # ----------------------------------------------------------------------
@@ -314,11 +689,21 @@ def overlay_gradcam(padded_img: np.ndarray, heatmap: np.ndarray, alpha: float = 
 st.markdown(
     f"""
 <div class="hero">
+<div class="medal"></div>
+<div class="hero-inner">
+<div class="hero-aff">🎓 {esc(FACULTY)} · {esc(UNIVERSITY)}</div>
 <div class="hero-kicker">Penelitian Tesis · {esc(PROGRAM)}</div>
-<div class="hero-title">Klasifikasi Motif Batik Indonesia</div>
+<div class="hero-title">Klasifikasi Motif <span>Batik Indonesia</span></div>
 <div class="hero-sub">Sistem pengenalan motif batik berbasis kecerdasan buatan (Convolutional Neural Network, MobileNetV2)
 yang dilengkapi Explainable AI (Grad-CAM) agar dasar keputusan model dapat dilihat dan dipahami.</div>
-<div class="hero-meta">Peneliti: <b>{esc(RESEARCHER)}</b> &nbsp;·&nbsp; NIM {esc(NIM)}</div>
+<div class="chips">
+<div class="chip"><b>18</b> motif batik</div>
+<div class="chip"><b>{esc(ACC_AFTER)}</b> akurasi uji</div>
+<div class="chip">MobileNetV2</div>
+<div class="chip">Grad-CAM</div>
+</div>
+<div class="hero-meta">Peneliti: <b>{esc(RESEARCHER)}</b> &nbsp;·&nbsp; NIM {esc(NIM)}<br>{esc(PROGRAM)} &nbsp;·&nbsp; {esc(FACULTY)}, {esc(UNIVERSITY)}</div>
+</div>
 </div>
 """,
     unsafe_allow_html=True,
@@ -342,7 +727,13 @@ if len(class_names) != EXPECTED_NUM_CLASSES:
 # SIDEBAR
 # ----------------------------------------------------------------------
 with st.sidebar:
-    st.subheader("Pengaturan Tampilan")
+    st.markdown(
+        '<div class="side-brand"><div class="side-logo">🧵</div><div>'
+        '<div class="side-brand-t">Batik Vision</div>'
+        '<div class="side-brand-s">CNN · Explainable AI</div></div></div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown('<div class="side-h">Pengaturan Tampilan</div>', unsafe_allow_html=True)
     top_k = st.slider(
         "Jumlah hasil alternatif",
         min_value=1,
@@ -364,34 +755,42 @@ with st.sidebar:
         help="Semakin besar, warna peta fokus semakin pekat di atas gambar.",
         disabled=not show_gradcam,
     )
-    st.divider()
-    st.subheader("Informasi Model")
-    st.caption(
-        f"Arsitektur: MobileNetV2 (transfer learning)  \n"
-        f"Jumlah kelas motif: {len(class_names)}  \n"
-        f"Akurasi data uji: {ACC_AFTER}  \n"
-        f"Ukuran input: {IMG_SIZE}×{IMG_SIZE} piksel"
+    st.markdown('<div class="side-h">Informasi Model</div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="side-card"><b>Arsitektur:</b> MobileNetV2<br><b>Pendekatan:</b> Transfer learning<br>'
+        f"<b>Kelas motif:</b> {len(class_names)}<br><b>Akurasi uji:</b> {esc(ACC_AFTER)}<br>"
+        f"<b>Input:</b> {IMG_SIZE}×{IMG_SIZE} piksel</div>",
+        unsafe_allow_html=True,
     )
-    st.divider()
-    st.caption(f"{RESEARCHER}  \nNIM {NIM}  \n{PROGRAM}")
+    st.markdown('<div class="side-h">Peneliti</div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="side-card"><b>{esc(RESEARCHER)}</b><br>NIM {esc(NIM)}<br>{esc(PROGRAM)}<br>'
+        f"{esc(FACULTY)}<br>{esc(UNIVERSITY)}</div>",
+        unsafe_allow_html=True,
+    )
 
 # ----------------------------------------------------------------------
 # HALAMAN UTAMA (TAB)
 # ----------------------------------------------------------------------
 tab_cls, tab_about, tab_motif, tab_guide = st.tabs(
-    ["Klasifikasi", "Tentang Penelitian", "Daftar Motif", "Panduan Penggunaan"]
+    ["🔍  Klasifikasi", "📖  Tentang Penelitian", "🎨  Daftar Motif", "💡  Panduan Penggunaan"]
 )
 
 # ======================= TAB 1: KLASIFIKASI ============================
 with tab_cls:
-    st.markdown("#### Identifikasi Motif Batik")
+    section_header(
+        "Identifikasi Motif Batik",
+        "Unggah foto kain batik, lalu sistem akan menebak motifnya dan menunjukkan bagian gambar yang menjadi dasar keputusan.",
+        kicker="Mulai dari sini",
+    )
     st.markdown(
+        '<div class="steps">'
         '<div class="step"><div class="step-no">1</div><div class="step-text">Unggah foto atau gambar kain batik '
         "pada kotak di bawah.</div></div>"
         '<div class="step"><div class="step-no">2</div><div class="step-text">Tunggu beberapa detik sampai sistem '
         "selesai menganalisis.</div></div>"
         '<div class="step"><div class="step-no">3</div><div class="step-text">Baca hasil motif, tingkat keyakinan, '
-        "dan peta fokus model.</div></div>",
+        "dan peta fokus model.</div></div></div>",
         unsafe_allow_html=True,
     )
 
@@ -402,7 +801,13 @@ with tab_cls:
     )
 
     if uploaded_file is None:
-        st.info("Belum ada gambar. Silakan unggah gambar motif batik untuk memulai klasifikasi.")
+        st.markdown(
+            '<div class="empty">📷 Belum ada gambar. Silakan unggah gambar motif batik untuk memulai klasifikasi. '
+            "Di bawah ini adalah contoh ragam motif yang dikenali model.</div>",
+            unsafe_allow_html=True,
+        )
+        showcase = sorted(class_names, key=pretty_name)[:12]
+        render_tiles(showcase)
     else:
         try:
             pil_image = open_image(uploaded_file)
@@ -417,46 +822,52 @@ with tab_cls:
         pred_idx = int(np.argmax(pred_probs))
         pred_slug = class_names[pred_idx]
         pred_conf = float(pred_probs[pred_idx])
-        badge_cls, badge_text, hint_text = confidence_level(pred_conf)
+        badge_cls, badge_text, ring_color, hint_text = confidence_level(pred_conf)
         info = motif_info.get(pred_slug, {})
 
-        col_img, col_res = st.columns([1, 1], gap="large")
+        st.markdown("<div style='height:.6rem'></div>", unsafe_allow_html=True)
+        col_img, col_res = st.columns([1, 1.15], gap="large")
 
         with col_img:
-            st.markdown("##### Gambar yang Diunggah")
+            st.markdown('<div class="img-label">🖼️ Gambar yang Diunggah</div>', unsafe_allow_html=True)
             show_image(pil_image)
 
         with col_res:
-            st.markdown("##### Hasil Klasifikasi")
+            st.markdown('<div class="img-label">✅ Hasil Klasifikasi</div>', unsafe_allow_html=True)
             origin_html = (
-                f'<div class="hint" style="margin-top:0;margin-bottom:.6rem;"><b>Asal:</b> {esc(info["asal"])}</div>'
-                if info.get("asal")
-                else ""
+                f'<div class="origin-pill">📍 {esc(info["asal"])}</div>' if info.get("asal") else ""
             )
-            desc_html = f'<div class="hint">{esc(info["deskripsi"])}</div>' if info.get("deskripsi") else ""
+            desc_html = f'<div class="hint" style="margin-top:0">{esc(info["deskripsi"])}</div>' if info.get("deskripsi") else (
+                '<div class="hint" style="margin-top:0">Keterangan motif belum tersedia.</div>'
+            )
             st.markdown(
-                f'<div class="card"><div class="card-title">Motif terdeteksi</div>'
-                f'<div class="result-name">{esc(pretty_name(pred_slug))}</div>'
-                f'<div class="result-conf">Tingkat keyakinan model: <b>{pct(pred_conf)}</b></div>'
-                f'<div class="conf-track"><div class="conf-fill" style="width:{pred_conf * 100:.1f}%"></div></div>'
-                f'<span class="badge {badge_cls}">{badge_text}</span>'
-                f'<div class="hint">{esc(hint_text)}</div></div>'
-                f'<div class="card"><div class="card-title">Tentang motif ini</div>{origin_html}{desc_html}'
-                f'{"" if (origin_html or desc_html) else "<div class=hint>Keterangan motif belum tersedia.</div>"}</div>',
+                f'<div class="card"><div class="card-banner" style="{motif_bg_css(pred_slug)}"></div>'
+                f'<div class="card-body"><div class="result-top"><div>'
+                f'<div class="card-title">Motif terdeteksi</div>'
+                f'<div class="result-name">{esc(pretty_name(pred_slug))}</div>{origin_html}</div>'
+                f'<div class="ring" style="--p:{pred_conf * 100:.1f};--c:{ring_color}"><span>{pct(pred_conf, 0)}</span></div></div>'
+                f'{desc_html}'
+                f'<div style="margin-top:1rem"><span class="badge {badge_cls}">{badge_text}</span></div>'
+                f'<div class="hint">{esc(hint_text)}</div></div></div>',
                 unsafe_allow_html=True,
             )
 
             top_indices = np.argsort(pred_probs)[::-1][:top_k]
-            st.markdown(f"**Kemungkinan motif (Top-{top_k})**")
-            render_bars([(class_names[i], float(pred_probs[i])) for i in top_indices])
+            bars = bars_html([(class_names[i], float(pred_probs[i])) for i in top_indices])
+            st.markdown(
+                f'<div class="card"><div class="card-body"><div class="card-title">Kemungkinan motif (Top-{top_k})</div>'
+                f"{bars}</div></div>",
+                unsafe_allow_html=True,
+            )
 
         # ---------------- Grad-CAM ----------------
         if show_gradcam:
-            st.divider()
-            st.markdown("#### Peta Fokus Model (Grad-CAM)")
-            st.caption(
+            st.markdown("<div style='height:1rem'></div>", unsafe_allow_html=True)
+            section_header(
+                "Peta Fokus Model (Grad-CAM)",
                 f"Bagian berwarna merah–kuning adalah area gambar yang paling berpengaruh ketika model "
-                f"menetapkan hasil “{pretty_name(pred_slug)}”. Bagian berwarna biru berpengaruh kecil."
+                f"menetapkan hasil “{pretty_name(pred_slug)}”. Bagian berwarna biru berpengaruh kecil.",
+                kicker="Explainable AI",
             )
             try:
                 sub_last_conv, sub_classifier, conv_name = build_gradcam_submodels(model, base_model)
@@ -478,6 +889,7 @@ with tab_cls:
                 st.warning(f"Peta fokus Grad-CAM tidak dapat ditampilkan: {e}")
 
         # ---------------- Semua probabilitas ----------------
+        st.markdown("<div style='height:.8rem'></div>", unsafe_allow_html=True)
         with st.expander("Lihat probabilitas seluruh kelas"):
             order = np.argsort(pred_probs)[::-1]
             table = {
@@ -499,21 +911,38 @@ with tab_cls:
 
 # ======================= TAB 2: TENTANG PENELITIAN =====================
 with tab_about:
-    st.markdown(f"#### {esc(THESIS_TITLE)}")
-    st.caption(f"{RESEARCHER} · NIM {NIM} · {PROGRAM}")
+    section_header(THESIS_TITLE, f"{RESEARCHER} · NIM {NIM} · {PROGRAM} · {FACULTY}, {UNIVERSITY}", kicker="Tentang penelitian")
 
-    st.markdown("##### Ringkasan Hasil Pengujian")
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Akurasi sebelum fine-tuning", ACC_BEFORE, help=f"Loss: {LOSS_BEFORE}")
-    m2.metric("Akurasi setelah fine-tuning", ACC_AFTER, delta="+2,59 poin persentase", help=f"Loss: {LOSS_AFTER}")
-    m3.metric("Jumlah kelas motif", "18")
-    st.caption(
-        f"Loss data uji: {LOSS_BEFORE} (sebelum fine-tuning) menjadi {LOSS_AFTER} (setelah fine-tuning). "
-        "Enam dari 18 kelas mengalami penurunan F1-score setelah fine-tuning, sedangkan 12 kelas lainnya "
-        "meningkat atau tetap."
+    st.markdown(
+        '<div class="stat-grid">'
+        f'<div class="stat"><div class="stat-num">{esc(ACC_BEFORE)}</div><div class="stat-lab">Akurasi sebelum fine-tuning</div>'
+        f'<div class="stat-sub">Loss {esc(LOSS_BEFORE)}</div></div>'
+        f'<div class="stat hi"><div class="stat-num">{esc(ACC_AFTER)}</div><div class="stat-lab">Akurasi setelah fine-tuning</div>'
+        f'<div class="stat-sub">▲ +2,59 poin persentase · Loss {esc(LOSS_AFTER)}</div></div>'
+        '<div class="stat"><div class="stat-num">18</div><div class="stat-lab">Kelas motif batik</div>'
+        '<div class="stat-sub">Hasil kurasi dataset publik</div></div>'
+        '<div class="stat"><div class="stat-num">12 / 18</div><div class="stat-lab">Kelas F1-score meningkat atau tetap</div>'
+        '<div class="stat-sub">6 kelas menurun</div></div></div>',
+        unsafe_allow_html=True,
     )
 
-    st.markdown("##### Abstrak")
+    subhead("Alur Penelitian")
+    st.markdown(
+        '<div class="pipe">'
+        '<div class="pipe-item"><div class="pipe-n">1</div><div class="pipe-ico">🗂️</div><div class="pipe-t">Dataset</div>'
+        '<div class="pipe-d">18 kelas motif, split 70 : 20 : 10</div></div>'
+        '<div class="pipe-item"><div class="pipe-n">2</div><div class="pipe-ico">🧠</div><div class="pipe-t">MobileNetV2</div>'
+        '<div class="pipe-d">Transfer learning dari ImageNet</div></div>'
+        '<div class="pipe-item"><div class="pipe-n">3</div><div class="pipe-ico">🔒</div><div class="pipe-t">Feature Extraction</div>'
+        '<div class="pipe-d">Backbone dibekukan</div></div>'
+        '<div class="pipe-item"><div class="pipe-n">4</div><div class="pipe-ico">🔧</div><div class="pipe-t">Fine-Tuning</div>'
+        '<div class="pipe-d">30 lapisan teratas dibuka</div></div>'
+        '<div class="pipe-item"><div class="pipe-n">5</div><div class="pipe-ico">🔥</div><div class="pipe-t">Grad-CAM</div>'
+        '<div class="pipe-d">Heatmap pada layer Conv_1</div></div></div>',
+        unsafe_allow_html=True,
+    )
+
+    subhead("Abstrak")
     abs_id, abs_en = st.tabs(["Bahasa Indonesia", "English"])
     with abs_id:
         st.markdown(
@@ -564,44 +993,51 @@ with tab_about:
             "MobileNetV2, Explainable AI, Grad-CAM."
         )
 
-    st.markdown("##### Metode Singkat")
-    st.markdown(
-        "- **Data:** hasil kurasi dataset publik *Indonesian Batik Motifs* (Kaggle) menjadi 18 kelas motif; "
-        "pembagian data latih, validasi, dan uji 70% : 20% : 10%.\n"
-        "- **Model:** CNN dengan *transfer learning* MobileNetV2 (pra-latih ImageNet).\n"
-        "- **Pelatihan dua tahap:** (1) *feature extraction* dengan backbone dibekukan; "
-        "(2) *fine-tuning* dengan 30 lapisan teratas backbone dibuka.\n"
-        "- **Explainable AI:** Grad-CAM pada layer konvolusi terakhir backbone (Conv_1) untuk menampilkan area "
-        "gambar yang berkontribusi pada keputusan model."
-    )
-
 # ======================= TAB 3: DAFTAR MOTIF ===========================
 with tab_motif:
-    st.markdown("#### Daftar Motif yang Dikenali Model")
-    st.caption(f"Model ini dilatih untuk mengenali {len(class_names)} motif batik berikut.")
-    ncols = 3
+    section_header(
+        "Daftar Motif yang Dikenali Model",
+        f"Model ini dilatih untuk mengenali {len(class_names)} motif batik berikut. Pola pada kartu hanyalah ilustrasi "
+        "bergaya batik, bukan foto dataset.",
+        kicker="Galeri motif",
+    )
+    query = st.text_input("Cari motif atau daerah asal", placeholder="Contoh: parang, Cirebon, Jawa Barat ...")
+    q = query.strip().lower()
+
     sorted_classes = sorted(class_names, key=pretty_name)
+    if q:
+        sorted_classes = [
+            s
+            for s in sorted_classes
+            if q in pretty_name(s).lower() or q in motif_info.get(s, {}).get("asal", "").lower()
+            or q in motif_info.get(s, {}).get("deskripsi", "").lower()
+        ]
+    if not sorted_classes:
+        st.info("Tidak ada motif yang cocok dengan pencarian tersebut.")
+
+    ncols = 3
     for row_start in range(0, len(sorted_classes), ncols):
         cols = st.columns(ncols, gap="medium")
         for col, slug in zip(cols, sorted_classes[row_start:row_start + ncols]):
             info = motif_info.get(slug, {})
-            origin = f'<div class="motif-origin">{esc(info["asal"])}</div>' if info.get("asal") else ""
+            origin = f'<div class="motif-origin">📍 {esc(info["asal"])}</div>' if info.get("asal") else ""
             desc = esc(info["deskripsi"]) if info.get("deskripsi") else "Keterangan belum tersedia."
             with col:
                 st.markdown(
-                    f'<div class="card"><div class="motif-name">{esc(pretty_name(slug))}</div>{origin}'
-                    f'<div class="motif-desc">{desc}</div></div>',
+                    f'<div class="mcard"><div class="mcard-banner" style="{motif_bg_css(slug)}"></div>'
+                    f'<div class="mcard-body"><div class="motif-name">{esc(pretty_name(slug))}</div>{origin}'
+                    f'<div class="motif-desc">{desc}</div></div></div>',
                     unsafe_allow_html=True,
                 )
 
 # ======================= TAB 4: PANDUAN ================================
 with tab_guide:
-    st.markdown("#### Panduan Penggunaan")
+    section_header("Panduan Penggunaan", "Ikuti langkah berikut agar hasil klasifikasi lebih akurat.", kicker="Bantuan")
 
     with st.expander("Cara menggunakan dashboard", expanded=True):
         st.markdown(
             "1. Buka tab **Klasifikasi**.\n"
-            "2. Klik tombol **Browse files** (atau seret gambar) pada kotak unggah, lalu pilih foto motif batik.\n"
+            "2. Klik tombol **Upload** (atau seret gambar) pada kotak unggah, lalu pilih foto motif batik.\n"
             "3. Sistem akan otomatis menganalisis gambar. Hasilnya berupa nama motif, tingkat keyakinan, daftar "
             "kemungkinan motif lain, dan peta fokus Grad-CAM.\n"
             "4. Gunakan menu **Pengaturan Tampilan** di sebelah kiri untuk mengatur jumlah hasil alternatif dan "
@@ -634,12 +1070,13 @@ with tab_guide:
     with st.expander("Keterbatasan sistem"):
         st.markdown(
             "- Model hanya mengenali **18 motif** pada tab *Daftar Motif*. Gambar di luar daftar tersebut "
-            f"(termasuk gambar non-batik) tetap akan diberi prediksi terdekat.\n"
+            "(termasuk gambar non-batik) tetap akan diberi prediksi terdekat.\n"
             f"- Akurasi pada data uji adalah **{ACC_AFTER}**, sehingga sebagian gambar dapat salah diklasifikasikan.\n"
             "- Sistem ini adalah prototipe penelitian dan bukan pengganti penilaian ahli batik."
         )
 
 st.markdown(
-    f'<div class="app-footer">{esc(THESIS_TITLE)}<br>© 2026 {esc(RESEARCHER)} · {esc(PROGRAM)}</div>',
+    f'<div class="app-footer"><div class="orn"></div><div class="f1">{esc(THESIS_TITLE)}</div>'
+    f'<div class="f2">{esc(RESEARCHER)} · {esc(PROGRAM)}<br>{esc(FACULTY)}, {esc(UNIVERSITY)} · © 2026</div></div>',
     unsafe_allow_html=True,
 )

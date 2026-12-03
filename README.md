@@ -2,6 +2,7 @@
 
 **Klasifikasi Motif Batik Indonesia Menggunakan Metode CNN dan Explainable AI**
 Penelitian tesis Magister Sistem Informasi — Munasyifa Alfiah (NIM 30000325410018)
+Fakultas Sekolah Pascasarjana, Universitas Diponegoro
 
 Dashboard berbasis **Streamlit** untuk mengklasifikasikan 18 motif batik memakai CNN
 (transfer learning **MobileNetV2**) dan menampilkan **Grad-CAM** sebagai penjelasan keputusan model.
