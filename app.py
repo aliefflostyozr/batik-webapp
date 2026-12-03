@@ -1309,7 +1309,8 @@ def overlay_gradcam(padded_img: np.ndarray, heatmap: np.ndarray, alpha: float = 
     hm_color = cv2.applyColorMap(np.uint8(255 * hm), cv2.COLORMAP_JET)
     hm_color = cv2.cvtColor(hm_color, cv2.COLOR_BGR2RGB)
 
-    overlayed = hm_color * alpha + base
+    # Pencampuran proporsional: alpha 0 = gambar asli, alpha 1 = peta warna saja
+    overlayed = (1.0 - alpha) * base + alpha * hm_color
     return base, np.clip(overlayed, 0, 255).astype("uint8")
 
 
@@ -1378,11 +1379,11 @@ with st.sidebar:
     )
     gradcam_alpha = st.slider(
         "Intensitas warna peta fokus",
-        min_value=0.1,
-        max_value=0.8,
+        min_value=0.0,
+        max_value=1.0,
         value=0.4,
         step=0.05,
-        help="Semakin besar, warna peta fokus semakin pekat di atas gambar.",
+        help="0 = hanya gambar asli, 1 = hanya peta warna. Tidak mengubah hasil klasifikasi.",
         disabled=not show_gradcam,
     )
     st.markdown('<div class="side-h">Informasi Model</div>', unsafe_allow_html=True)
