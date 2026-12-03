@@ -21,6 +21,7 @@ import base64
 import html
 import io
 import json
+import re
 import math
 import os
 from functools import lru_cache
@@ -29,6 +30,11 @@ from urllib.parse import quote
 import cv2
 import numpy as np
 import streamlit as st
+
+try:
+    from st_keyup import st_keyup  # paket: streamlit-keyup
+except ImportError:
+    st_keyup = None
 import tensorflow as tf
 from PIL import Image, ImageDraw, ImageOps
 from tensorflow import keras
@@ -1671,29 +1677,29 @@ with tab_about:
         result_figure("distribusi_data.png", "Jumlah citra latih, validasi, dan uji pada tiap kelas.")
         result_figure("augmentasi_srikaton.jpg", "Contoh hasil augmentasi citra pada kelas Batik Srikaton.")
 
-# ======================= TAB 3: DAFTAR MOTIF ===========================
-with tab_motif:
-    section_header(
-        "Daftar Motif yang Dikenali Model",
-        f"Model ini dilatih untuk mengenali {len(class_names)} motif batik berikut."
-        + (
-            " Gambar pada kartu adalah contoh citra dari dataset."
-            if photo_index()
-            else " Pola pada kartu hanyalah ilustrasi bergaya batik, bukan foto dataset."
-        ),
-        kicker="Galeri motif",
-    )
-    query = st.text_input("Cari motif atau daerah asal", placeholder="Contoh: parang, Cirebon, Jawa Barat ...")
+def search_box() -> str:
+    """Kotak cari yang bereaksi per huruf; kembali ke kotak biasa jika paket belum terpasang."""
+    label = "Cari motif atau daerah asal"
+    hint = "Contoh: parang, Cirebon, Jawa Barat ..."
+    if st_keyup is None:
+        return st.text_input(label, placeholder=hint)
+    return st_keyup(label, placeholder=hint, debounce=250, key="cari_motif") or ""
+
+
+def motif_matches(slug: str, q: str) -> bool:
+    """Cocok jika ada kata pada nama motif atau daerah asal yang diawali huruf yang diketik."""
+    text = f"{pretty_name(slug)} {get_info(slug).get('asal', '')}".lower()
+    return re.search(r"\b" + re.escape(q), text) is not None
+
+
+@getattr(st, "fragment", lambda f: f)  # hanya bagian galeri yang dimuat ulang saat mengetik
+def motif_gallery():
+    query = search_box()
     q = query.strip().lower()
 
     sorted_classes = sorted(class_names, key=pretty_name)
     if q:
-        sorted_classes = [
-            s
-            for s in sorted_classes
-            if q in pretty_name(s).lower() or q in get_info(s).get("asal", "").lower()
-            or q in get_info(s).get("deskripsi", "").lower()
-        ]
+        sorted_classes = [s for s in sorted_classes if motif_matches(s, q)]
     if not sorted_classes:
         st.info("Tidak ada motif yang cocok dengan pencarian tersebut.")
 
@@ -1713,6 +1719,21 @@ with tab_motif:
         )
     if cards:
         st.markdown(f'<div class="mgrid">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+
+# ======================= TAB 3: DAFTAR MOTIF ===========================
+with tab_motif:
+    section_header(
+        "Daftar Motif yang Dikenali Model",
+        f"Model ini dilatih untuk mengenali {len(class_names)} motif batik berikut."
+        + (
+            " Gambar pada kartu adalah contoh citra dari dataset."
+            if photo_index()
+            else " Pola pada kartu hanyalah ilustrasi bergaya batik, bukan foto dataset."
+        ),
+        kicker="Galeri motif",
+    )
+    motif_gallery()
 
 # ======================= TAB 4: PANDUAN ================================
 with tab_guide:
