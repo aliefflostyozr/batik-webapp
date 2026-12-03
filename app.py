@@ -887,9 +887,11 @@ footer {visibility: hidden;}
   color: var(--navy); margin: 1.6rem 0 .8rem 0;}
 
 /* ---------- header bawaan Streamlit: jangan menghalangi klik ---------- */
-header[data-testid="stHeader"] {pointer-events: none; background: transparent;}
-header[data-testid="stHeader"] :is(button, a, [data-testid="stToolbarActions"], [data-testid="stMainMenu"],
-  [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"]) {pointer-events: auto;}
+header[data-testid="stHeader"] {background: transparent; pointer-events: none !important;}
+header[data-testid="stHeader"] * {pointer-events: none !important;}
+header[data-testid="stHeader"] :is(button, a), header[data-testid="stHeader"] :is(button, a) * {pointer-events: auto !important;}
+/* cadangan: tab diletakkan di lapisan di atas header; lebarnya sebatas tab agar tombol Fork tidak tertutup */
+[data-testid="stTabs"] [role="tablist"] {position: relative; z-index: 999995; width: fit-content; max-width: 100%;}
 
 /* ---------- tab ---------- */
 .stTabs [data-baseweb="tab-list"] {gap: .4rem; background: #fff; padding: .45rem; border-radius: 16px;
