@@ -886,6 +886,11 @@ footer {visibility: hidden;}
 .subhead {font-family: 'Playfair Display', Georgia, serif !important; font-size: 1.45rem; font-weight: 700;
   color: var(--navy); margin: 1.6rem 0 .8rem 0;}
 
+/* ---------- header bawaan Streamlit: jangan menghalangi klik ---------- */
+header[data-testid="stHeader"] {pointer-events: none; background: transparent;}
+header[data-testid="stHeader"] :is(button, a, [data-testid="stToolbarActions"], [data-testid="stMainMenu"],
+  [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"]) {pointer-events: auto;}
+
 /* ---------- tab ---------- */
 .stTabs [data-baseweb="tab-list"] {gap: .4rem; background: #fff; padding: .45rem; border-radius: 16px;
   border: 1px solid #E8E0CC; box-shadow: 0 6px 18px rgba(20,48,79,.06); margin-bottom: 1.4rem;}
