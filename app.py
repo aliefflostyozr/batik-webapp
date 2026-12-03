@@ -17,7 +17,9 @@ File opsional:
     motif_info.json                -> keterangan singkat tiap motif (asal & deskripsi)
 """
 
+import base64
 import html
+import io
 import json
 import os
 from functools import lru_cache
@@ -164,37 +166,85 @@ KIND_FN = {
     "dots": p_dots,
 }
 
-# slug -> (jenis pola, warna latar, warna garis)
+def norm_key(slug) -> str:
+    """'batik_bokor_kencono' / 'Batik Bokor Kencono' / 'batik-bokor-kencono' -> 'bokor-kencono'."""
+    key = str(slug).strip().lower().replace("_", "-").replace(" ", "-")
+    while "--" in key:
+        key = key.replace("--", "-")
+    if key.startswith("batik-"):
+        key = key[6:]
+    return key
+
+
+# kunci (tanpa awalan 'batik-') -> (jenis pola, warna latar, warna garis)
 MOTIF_STYLE = {
-    "batik-bali": ("floral", "#7A2E1D", "#E8B86B"),
-    "batik-betawi": ("floral", "#0F5C63", "#F2D492"),
-    "batik-celup": ("dots", "#3B2A6B", "#F2B8D4"),
-    "batik-cendrawasih": ("floral", "#0E4D3A", "#F4C95D"),
-    "batik-ceplok": ("ceplok", "#5B3A1E", "#E3B873"),
-    "batik-ciamis": ("floral", "#6B2D2D", "#E9C58F"),
-    "batik-garutan": ("floral", "#7A6246", "#F3E3C3"),
-    "batik-gentongan": ("dots", "#3A2A1A", "#D9B77A"),
-    "batik-kawung": ("kawung", "#3B2412", "#D9A441"),
-    "batik-keraton": ("ceplok", "#4A2C17", "#D9A441"),
-    "batik-lasem": ("floral", "#8E1B1B", "#F4D9A0"),
-    "batik-megamendung": ("cloud", "#162B55", "#D8A94A"),
-    "batik-parang": ("parang", "#3E2616", "#E2B766"),
-    "batik-pekalongan": ("floral", "#B04A2F", "#FAE3B0"),
-    "batik-priangan": ("floral", "#1F5A5A", "#F0D79A"),
-    "batik-sekar": ("floral", "#7B2D5B", "#F5D6A8"),
-    "batik-sidoluhur": ("ceplok", "#5A1F1F", "#E7B96A"),
-    "batik-sidomukti": ("ceplok", "#6B3A12", "#F0C875"),
-    "batik-sogan": ("dots", "#4B2E18", "#C9A06A"),
-    "batik-tambal": ("tambal", "#2D3E50", "#E8C26B"),
+    "bokor-kencono": ("floral", "#5E1F3C", "#F0C96B"),
+    "dayak": ("tambal", "#17301F", "#E0A458"),
+    "jlamprang": ("kawung", "#0B3C49", "#F2C14E"),
+    "kawung": ("kawung", "#3B2412", "#D9A441"),
+    "liong": ("cloud", "#7A1F1F", "#F2C94C"),
+    "mega-mendung": ("cloud", "#162B55", "#D8A94A"),
+    "parang": ("parang", "#3E2616", "#E2B766"),
+    "sekarjagad": ("tambal", "#46235A", "#F5CBA7"),
+    "sidoluhur": ("ceplok", "#5A1F1F", "#E7B96A"),
+    "sidomukti": ("ceplok", "#6B3A12", "#F0C875"),
+    "sidomulyo": ("ceplok", "#7A4A2B", "#F3E2C7"),
+    "singa-barong": ("cloud", "#1F3B4D", "#E8B04B"),
+    "srikaton": ("floral", "#5B3A1E", "#E9A23B"),
+    "tribusono": ("floral", "#1F3A5F", "#E8C27A"),
+    "tujuh-rupa": ("floral", "#8A2D4B", "#FBE3A5"),
+    "tuntrum": ("floral", "#2F2A24", "#E6C27A"),
+    "wahyu-tumurun": ("kawung", "#4B1E1E", "#E0B25A"),
+    "wirasat": ("ceplok", "#2C3E50", "#F4D58D"),
 }
 DEFAULT_STYLE = ("dots", "#1E3A5F", "#D4AF37")
+
+# Foto contoh motif (opsional). Taruh file di assets/motif/ dengan nama kelas,
+# mis. batik_parang.jpg. Jika tidak ada, kartu memakai pola ilustrasi.
+MOTIF_PHOTO_DIR = os.path.join("assets", "motif")
+RESULT_DIR = os.path.join("assets", "hasil")
+PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+@lru_cache(maxsize=1)
+def photo_index() -> dict:
+    idx = {}
+    if os.path.isdir(MOTIF_PHOTO_DIR):
+        for fn in sorted(os.listdir(MOTIF_PHOTO_DIR)):
+            stem, ext = os.path.splitext(fn)
+            if ext.lower() in PHOTO_EXTS:
+                idx.setdefault(norm_key(stem), os.path.join(MOTIF_PHOTO_DIR, fn))
+    return idx
+
+
+@lru_cache(maxsize=None)
+def photo_uri(key: str):
+    path = photo_index().get(key)
+    if not path:
+        return None
+    try:
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            im.thumbnail((560, 560))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=80, optimize=True)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:  # noqa: BLE001
+        return None
 
 
 @lru_cache(maxsize=None)
 def motif_bg_css(slug: str, opacity: float = 0.9) -> str:
-    kind, bg, fg = MOTIF_STYLE.get(slug, DEFAULT_STYLE)
-    uri = _uri(KIND_FN[kind](fg, None, opacity))
-    return f"background-color:{bg};background-image:url('{uri}');"
+    key = norm_key(slug)
+    uri = photo_uri(key)
+    if uri:
+        return (
+            f"background-color:#2B2118;background-image:url('{uri}');"
+            "background-size:cover;background-position:center;"
+        )
+    kind, bg, fg = MOTIF_STYLE.get(key, DEFAULT_STYLE)
+    pattern = _uri(KIND_FN[kind](fg, None, opacity))
+    return f"background-color:{bg};background-image:url('{pattern}');"
 
 
 @lru_cache(maxsize=None)
@@ -268,9 +318,9 @@ footer {visibility: hidden;}
   box-shadow: 0 22px 50px rgba(20,48,79,.28);}
 .hero::after {content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 8px;
   background: repeating-linear-gradient(90deg, #C9A227 0 18px, #F4E4A6 18px 26px, #8B5A2B 26px 44px);}
-.hero-inner {position: relative; z-index: 2; max-width: 760px;}
-.medal {position: absolute; right: -70px; top: 50%; width: 430px; height: 430px; margin-top: -215px; z-index: 1;
-  background: url('__MEDALLION__') center/contain no-repeat; opacity: .55; animation: spin 90s linear infinite;}
+.hero-inner {position: relative; z-index: 2; max-width: 700px;}
+.medal {position: absolute; right: -130px; top: 50%; width: 420px; height: 420px; margin-top: -210px; z-index: 1;
+  background: url('__MEDALLION__') center/contain no-repeat; opacity: .42; animation: spin 90s linear infinite;}
 .hero-aff {display: inline-flex; align-items: center; gap: .6rem; background: rgba(255,255,255,.12);
   border: 1px solid rgba(244,228,166,.55); padding: .45rem 1.05rem; border-radius: 999px; font-size: .92rem;
   font-weight: 600; letter-spacing: .02em; color: #F4E4A6; margin-bottom: 1.3rem; backdrop-filter: blur(4px);}
@@ -322,7 +372,7 @@ footer {visibility: hidden;}
 .card {background: #fff; border: 1px solid #E8E0CC; border-radius: 18px; margin-bottom: 1.1rem; overflow: hidden;
   box-shadow: 0 6px 20px rgba(20,48,79,.07); animation: rise .6s ease both;}
 .card-body {padding: 1.4rem 1.6rem;}
-.card-banner {height: 108px; position: relative;}
+.card-banner {height: 150px; position: relative;}
 .card-banner::after {content: ""; position: absolute; inset: 0;
   background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,.35) 100%);}
 .card-title {font-size: .85rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
@@ -362,16 +412,16 @@ footer {visibility: hidden;}
 .empty {border: 2px dashed #D9C47A; background: #FFFDF5; border-radius: 18px; padding: 1.3rem 1.6rem;
   color: #6B5A1E; font-size: 1.05rem; font-weight: 500; margin: 1rem 0 1.6rem 0; line-height: 1.6;}
 .tiles {display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 1rem;}
-.tile {height: 135px; border-radius: 16px; position: relative; overflow: hidden; animation: rise .7s ease both;
+.tile {height: 150px; border-radius: 16px; position: relative; overflow: hidden; animation: rise .7s ease both;
   box-shadow: 0 8px 20px rgba(20,48,79,.16); transition: transform .25s;}
 .tile:hover {transform: translateY(-5px) scale(1.02);}
 .tile span {position: absolute; left: 0; right: 0; bottom: 0; padding: 1.4rem .8rem .55rem; color: #fff;
   font-weight: 700; font-size: .98rem; background: linear-gradient(180deg, transparent, rgba(0,0,0,.72));}
 .mcard {background: #fff; border: 1px solid #E8E0CC; border-radius: 18px; overflow: hidden; margin-bottom: 1.2rem;
   box-shadow: 0 6px 18px rgba(20,48,79,.07); animation: rise .6s ease both; transition: transform .25s, box-shadow .25s;
-  min-height: 262px;}
+  min-height: 300px;}
 .mcard:hover {transform: translateY(-6px); box-shadow: 0 18px 34px rgba(20,48,79,.18);}
-.mcard-banner {height: 96px;}
+.mcard-banner {height: 130px;}
 .mcard-body {padding: 1.1rem 1.3rem 1.3rem 1.3rem;}
 .motif-name {font-family: 'Playfair Display', Georgia, serif !important; font-weight: 700; color: var(--navy); font-size: 1.35rem;}
 .motif-origin {display: inline-block; font-size: .85rem; color: #7A5A12; background: #FFF6DA; border: 1px solid #E9D48A;
@@ -469,9 +519,12 @@ def pct(prob: float, digits: int = 2) -> str:
 
 
 def pretty_name(slug: str) -> str:
-    """'batik-megamendung' -> 'Batik Megamendung'."""
-    base = slug[6:] if slug.lower().startswith("batik-") else slug
-    return "Batik " + base.replace("-", " ").replace("_", " ").title()
+    """'batik_bokor_kencono' -> 'Batik Bokor Kencono'."""
+    return "Batik " + norm_key(slug).replace("-", " ").title()
+
+
+def get_info(slug: str) -> dict:
+    return motif_info.get(norm_key(slug), {})
 
 
 def show_image(img, caption=None):
@@ -600,7 +653,8 @@ def load_model_and_classes():
 def load_motif_info():
     if os.path.exists(MOTIF_INFO_PATH):
         with open(MOTIF_INFO_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
+            raw = json.load(f)
+        return {norm_key(k): v for k, v in raw.items()}
     return {}
 
 
@@ -737,7 +791,7 @@ with st.sidebar:
     top_k = st.slider(
         "Jumlah hasil alternatif",
         min_value=1,
-        max_value=min(10, len(class_names)),
+        max_value=len(class_names),
         value=min(3, len(class_names)),
         help="Berapa banyak kemungkinan motif (urut dari yang paling mungkin) yang ditampilkan.",
     )
@@ -803,10 +857,10 @@ with tab_cls:
     if uploaded_file is None:
         st.markdown(
             '<div class="empty">📷 Belum ada gambar. Silakan unggah gambar motif batik untuk memulai klasifikasi. '
-            "Di bawah ini adalah contoh ragam motif yang dikenali model.</div>",
+            "Di bawah ini adalah ragam motif yang dikenali model.</div>",
             unsafe_allow_html=True,
         )
-        showcase = sorted(class_names, key=pretty_name)[:12]
+        showcase = sorted(class_names, key=pretty_name)
         render_tiles(showcase)
     else:
         try:
@@ -823,7 +877,7 @@ with tab_cls:
         pred_slug = class_names[pred_idx]
         pred_conf = float(pred_probs[pred_idx])
         badge_cls, badge_text, ring_color, hint_text = confidence_level(pred_conf)
-        info = motif_info.get(pred_slug, {})
+        info = get_info(pred_slug)
 
         st.markdown("<div style='height:.6rem'></div>", unsafe_allow_html=True)
         col_img, col_res = st.columns([1, 1.15], gap="large")
@@ -993,12 +1047,63 @@ with tab_about:
             "MobileNetV2, Explainable AI, Grad-CAM."
         )
 
+    subhead("Hasil dan Visualisasi")
+    st.caption(
+        "Seluruh gambar berikut berasal dari hasil pengujian penelitian pada 270 citra uji (15 citra per kelas)."
+    )
+
+    def result_figure(filename: str, caption: str):
+        path = os.path.join(RESULT_DIR, filename)
+        if os.path.exists(path):
+            show_image(path, caption=caption)
+        else:
+            st.info(f"Gambar {filename} belum tersedia di folder assets/hasil/.")
+
+    r_train, r_test, r_cm, r_cam, r_data = st.tabs(
+        ["Pelatihan", "Pengujian", "Confusion Matrix", "Grad-CAM", "Data"]
+    )
+    with r_train:
+        result_figure(
+            "kurva_pelatihan.png",
+            "Kurva akurasi dan loss selama pelatihan. Garis putus-putus menandai awal tahap fine-tuning.",
+        )
+    with r_test:
+        result_figure(
+            "akurasi_loss_uji.png",
+            "Akurasi dan loss data uji sebelum dan sesudah fine-tuning (akurasi 80,74% menjadi 83,33%; "
+            "loss 0,823 menjadi 0,747).",
+        )
+        result_figure("f1_per_kelas.png", "Perbandingan F1-score tiap kelas sebelum dan sesudah fine-tuning.")
+        result_figure("prf_per_kelas.png", "Precision, recall, dan F1-score tiap kelas pada model akhir.")
+    with r_cm:
+        result_figure("confusion_matrix_final.png", "Confusion matrix model akhir (setelah fine-tuning).")
+        result_figure(
+            "confusion_matrix_sebelum_sesudah.png",
+            "Perbandingan confusion matrix sebelum (kiri) dan sesudah (kanan) fine-tuning.",
+        )
+    with r_cam:
+        result_figure(
+            "gradcam_contoh.jpg",
+            "Contoh peta fokus Grad-CAM. Tanda centang menunjukkan prediksi benar, tanda silang menunjukkan salah.",
+        )
+        result_figure(
+            "gradcam_salah_klasifikasi.jpg",
+            "Lampiran: Grad-CAM pada sampel berkeyakinan tinggi, termasuk kasus salah klasifikasi.",
+        )
+    with r_data:
+        result_figure("distribusi_data.png", "Jumlah citra latih, validasi, dan uji pada tiap kelas.")
+        result_figure("augmentasi_srikaton.jpg", "Contoh hasil augmentasi citra pada kelas Batik Srikaton.")
+
 # ======================= TAB 3: DAFTAR MOTIF ===========================
 with tab_motif:
     section_header(
         "Daftar Motif yang Dikenali Model",
-        f"Model ini dilatih untuk mengenali {len(class_names)} motif batik berikut. Pola pada kartu hanyalah ilustrasi "
-        "bergaya batik, bukan foto dataset.",
+        f"Model ini dilatih untuk mengenali {len(class_names)} motif batik berikut."
+        + (
+            " Gambar pada kartu adalah contoh citra dari dataset."
+            if photo_index()
+            else " Pola pada kartu hanyalah ilustrasi bergaya batik, bukan foto dataset."
+        ),
         kicker="Galeri motif",
     )
     query = st.text_input("Cari motif atau daerah asal", placeholder="Contoh: parang, Cirebon, Jawa Barat ...")
@@ -1009,8 +1114,8 @@ with tab_motif:
         sorted_classes = [
             s
             for s in sorted_classes
-            if q in pretty_name(s).lower() or q in motif_info.get(s, {}).get("asal", "").lower()
-            or q in motif_info.get(s, {}).get("deskripsi", "").lower()
+            if q in pretty_name(s).lower() or q in get_info(s).get("asal", "").lower()
+            or q in get_info(s).get("deskripsi", "").lower()
         ]
     if not sorted_classes:
         st.info("Tidak ada motif yang cocok dengan pencarian tersebut.")
@@ -1019,7 +1124,7 @@ with tab_motif:
     for row_start in range(0, len(sorted_classes), ncols):
         cols = st.columns(ncols, gap="medium")
         for col, slug in zip(cols, sorted_classes[row_start:row_start + ncols]):
-            info = motif_info.get(slug, {})
+            info = get_info(slug)
             origin = f'<div class="motif-origin">📍 {esc(info["asal"])}</div>' if info.get("asal") else ""
             desc = esc(info["deskripsi"]) if info.get("deskripsi") else "Keterangan belum tersedia."
             with col:

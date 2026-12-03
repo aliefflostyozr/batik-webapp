@@ -1,0 +1,1 @@
+Taruh foto contoh motif di sini (satu per kelas), mis. batik_parang.jpg. Lihat ambil_contoh_motif.py.
